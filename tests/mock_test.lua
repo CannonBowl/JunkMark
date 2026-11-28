@@ -1107,4 +1107,108 @@ if #caught > 0 then io.write("listener error: ", caught[1], "\n") end
 check("no listener raised an error", #caught == 0)
 end
 
+--------------------------------------------------------------------------------
+-- OneForAll: its Bags full helper is guarded, its Sell junk can only be warned about
+--
+-- The fakes copy what was read in OneForAll 6.2.17 (QoL.lua). FindCandidates never
+-- offers an item whose ID is set in OneForAllDB.qol.bagsNever. sellJunk, with the
+-- "sellJunk" setting on, sells every gray item and every item whose ID is set in
+-- OneForAllCharDB.junkList, and asks nothing else.
+--------------------------------------------------------------------------------
+do
+caught = {}
+Baganator, MerchantSellAllJunkButton = nil, nil
+C_MerchantFrame = { IsSellAllJunkEnabled = function() return false end }
+local never = { listed = true }
+OneForAllDB = { qol = { bagsFull = true, bagsNever = never } }
+OneForAllCharDB = { junkList = {} }
+-- As in its FindCandidates: offered for destroying unless the list answers for the item ID.
+local function offers(itemID) local l = OneForAllDB.qol.bagsNever; return not (l and l[itemID]) end
+local function entries(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end
+local function report() local from = #out + 1; SlashCmdList.JUNKMARK("check"); return table.concat(out, "\n", from) end
+bags[0], bags[1] = {}, {}; JunkMarkDB = nil; knowsDE = false; money = 0
+relog()
+-- bags: (0,1) and (0,2) are two gray teeth, the same item; (0,3) vase; (0,4) an item the player put on the never list; (0,5) gem
+put(0, 1, "tooth-1", 7, { quality = 0, id = "tooth" }); put(0, 2, "tooth-2", 7, { quality = 0, id = "tooth" }); put(0, 3, "vase", 50); put(0, 4, "listed", 9); put(0, 5, "gem", 300)
+fire("BAG_UPDATE_DELAYED"); ContainerFrameCombinedBags:UpdateItems()
+
+local quiet = #out
+check("OneForAll: with no favorites its helper leaves out only what the player put on its never list", not offers("listed") and offers("tooth") and offers("vase"))
+press(0, 1, 2)
+check("a favorite's item ID reads as never to be offered, for every copy of it, and no other item does", kind("tooth-1") == "favorite" and not offers("tooth") and offers("vase") and not offers("listed"))
+check("nothing is put in OneForAll's list: walking it, as its settings and the saved file do, finds only the player's entry",
+  entries(never) == 1 and rawget(never, "tooth") == nil and entries(roundTrip(never)) == 1 and never.listed == true)
+check("favoriting a gray item says nothing while OneForAll's Sell junk is off", #out == quiet)
+press(0, 1)
+check("unmarking lifts it", kind("tooth-1") == nil and offers("tooth"))
+press(0, 1, 2); local carried = not offers("tooth"); local held = bags[0][1]; bags[0][1] = nil; fire("BAG_UPDATE_DELAYED")
+check("a favorite that leaves the bags stops answering for its item ID", carried and offers("tooth"))
+bags[0][1] = held; fire("BAG_UPDATE_DELAYED")
+
+-- OneForAll's "clear" button swaps the list for an empty table.
+OneForAllDB.qol.bagsNever = {}; local bare = offers("tooth"); fire("BAG_UPDATE_DELAYED")
+check("when OneForAll swaps in another list, the guard is on it at the next bag change", bare and not offers("tooth"))
+OneForAllDB.qol.bagsNever = {}; bare = offers("tooth"); merchantOpen = true; fire("MERCHANT_SHOW")
+check("...or as a vendor opens", bare and not offers("tooth"))
+merchantOpen = false; fire("MERCHANT_CLOSED")
+OneForAllDB.qol.bagsNever = {}; bare = offers("tooth"); press(0, 3)
+check("...or when a mark changes", bare and kind("vase") == "junk" and not offers("tooth"))
+press(0, 3, 2)
+check("/jm check says OneForAll's Bags full helper is guarded", report():find("OneForAll's Bags full helper: guarded", 1, true))
+
+local theirs = { __index = function() return nil end }
+local locked = setmetatable({}, theirs); OneForAllDB.qol.bagsNever = locked; fire("BAG_UPDATE_DELAYED")
+check("a list that already has a metatable is left as it is, and /jm check says the helper is not guarded",
+  getmetatable(locked) == theirs and offers("tooth") and report():find("OneForAll's Bags full helper|r is not guarded: ", 1, true))
+-- OneForAll makes the list the first time its helper or its settings ask for it.
+OneForAllDB.qol.bagsNever = nil; fire("BAG_UPDATE_DELAYED")
+check("with no list there yet JunkMark makes none, and /jm check says the helper is not guarded yet",
+  OneForAllDB.qol.bagsNever == nil and report():find("OneForAll's Bags full helper|r is not guarded yet", 1, true))
+OneForAllDB.qol.bagsFull = false
+check("...and says nothing of the helper while it is switched off", not report():find("Bags full helper", 1, true))
+OneForAllDB.qol.bagsNever = {}; fire("BAG_UPDATE_DELAYED")
+check("a list is guarded even while the helper is off, ready for when it is switched on", not offers("tooth") and report():find("OneForAll's Bags full helper: guarded", 1, true))
+OneForAllDB.qol.bagsFull = true
+
+-- Its own junk list is sold with the gray items, but only while Sell junk is on.
+OneForAllCharDB.junkList.gem = true
+local from = #out + 1; press(0, 5, 2)
+check("a favorite on OneForAll's junk list says nothing while its Sell junk is off", kind("gem") == "favorite" and #out == from - 1)
+press(0, 5)
+OneForAllDB.qol.sellJunk = true
+from = #out + 1; press(0, 5, 2); local said = table.concat(out, "\n", from)
+check("with Sell junk on, a favorite on OneForAll's junk list is warned about", kind("gem") == "favorite" and #out == from
+  and said:find("OneForAll's junk list counts this item as junk", 1, true))
+from = #out + 1; press(0, 2, 2); said = table.concat(out, "\n", from)
+check("...and so is a gray favorite, which it sells whether listed or not", kind("tooth-2") == "favorite" and #out == from
+  and said:find("OneForAll's Sell junk sells every gray item", 1, true))
+said = report()
+check("/jm check names the helper's guard, the junk list and the gray selling",
+  said:find("OneForAll's Bags full helper: guarded", 1, true)
+  and said:find("OneForAll's junk list|r cannot be guarded, and counts 1 of your favorites", 1, true)
+  and said:find("OneForAll's Sell junk|r sells every gray item", 1, true))
+check("with no Baganator nothing is said about OneForAll's part in it", not said:find("OneForAll adds its junk list", 1, true))
+
+-- OneForAll wraps every junk source registered with Baganator after it has loaded.
+Baganator = { API = {
+  RegisterJunkPlugin = function() end,
+  RequestItemButtonsRefresh = function() end,
+  IsJunkPluginActive = function() return true end,
+} }
+relog()
+check("/jm check says OneForAll adds its junk list to JunkMark's answers in Baganator", report():find("OneForAll adds its junk list", 1, true))
+OneForAllDB.qol.sellJunk = false; said = report()
+check("...and not while its Sell junk is off, when it adds nothing and sells nothing",
+  not said:find("OneForAll adds its junk list", 1, true) and not said:find("OneForAll's junk list", 1, true) and not said:find("OneForAll's Sell junk", 1, true))
+OneForAllDB.qol.sellJunk = true
+OneForAllDB.qol = nil; fire("BAG_UPDATE_DELAYED"); said = report()
+check("with OneForAll's settings not there to read nothing is said about it", not said:find("OneForAll", 1, true) and said:find("no other addon that sells junk was found", 1, true))
+OneForAllDB, OneForAllCharDB = nil, nil; fire("BAG_UPDATE_DELAYED"); said = report()
+check("...nor with no OneForAll at all", not said:find("OneForAll", 1, true))
+Baganator = nil
+fire("BAG_UPDATE_DELAYED")
+if #caught > 0 then io.write("listener error: ", caught[1], "\n") end
+check("no listener raised an error", #caught == 0)
+end
+
 io.write(fails == 0 and "ALL PASSED\n" or (fails .. " FAILED\n")); os.exit(fails == 0 and 0 or 1)

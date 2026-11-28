@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Favorites
+
+- OneForAll's Bags full helper no longer offers to destroy an item while a copy of it in your bags is a favorite. Nothing is written to OneForAll's settings.
+- JunkMark warns in chat when you make a favorite of an item OneForAll's Sell junk would sell: a gray item, or one on OneForAll's own junk list. It cannot stop that sale.
+- `/jm check` reports all of this, and says when OneForAll is adding its junk list to what JunkMark tells Baganator.
+
 ## 1.0.0
 
 First public release, for World of Warcraft: Forever (Interface 16001).
