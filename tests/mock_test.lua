@@ -1108,15 +1108,18 @@ check("no listener raised an error", #caught == 0)
 end
 
 --------------------------------------------------------------------------------
--- OneForAll: its Bags full helper is guarded, its Sell junk can only be warned about
+-- OneForAll, where its table cannot be found: the Bags full helper is guarded through
+-- its "never suggest" list, and its Sell junk can only be warned about
 --
--- The fakes copy what was read in OneForAll 6.2.17 (QoL.lua). FindCandidates never
--- offers an item whose ID is set in OneForAllDB.qol.bagsNever. sellJunk, with the
+-- The fakes copy what was read in OneForAll 6.2.17 and 6.3.0 (QoL.lua). FindCandidates
+-- never offers an item whose ID is set in OneForAllDB.qol.bagsNever. sellJunk, with the
 -- "sellJunk" setting on, sells every gray item and every item whose ID is set in
--- OneForAllCharDB.junkList, and asks nothing else.
+-- OneForAllCharDB.junkList, and asks nothing else. There is no OneForAll global here,
+-- as for a copy of the addon in a renamed folder; the block after this one has it.
 --------------------------------------------------------------------------------
 do
 caught = {}
+OneForAll = nil
 Baganator, MerchantSellAllJunkButton = nil, nil
 C_MerchantFrame = { IsSellAllJunkEnabled = function() return false end }
 local never = { listed = true }
@@ -1206,6 +1209,74 @@ check("with OneForAll's settings not there to read nothing is said about it", no
 OneForAllDB, OneForAllCharDB = nil, nil; fire("BAG_UPDATE_DELAYED"); said = report()
 check("...nor with no OneForAll at all", not said:find("OneForAll", 1, true))
 Baganator = nil
+fire("BAG_UPDATE_DELAYED")
+if #caught > 0 then io.write("listener error: ", caught[1], "\n") end
+check("no listener raised an error", #caught == 0)
+end
+
+--------------------------------------------------------------------------------
+-- OneForAll, as installed: its Bags full helper is guarded where it picks its items
+--
+-- Read in OneForAll 6.2.17 and 6.3.0: Data.lua publishes the addon's table as a global
+-- named after its folder (_G[ADDON] = FLT), QoL.lua puts its Quality of Life functions
+-- in that table's QoL field, and the helper gets the items it may offer by calling
+-- QoL.FindCandidates() through that field: a list, cheapest first, of
+-- { bag, slot, link, id, count, value, quality, icon }. The fake does the same.
+--------------------------------------------------------------------------------
+do
+caught = {}
+Baganator, MerchantSellAllJunkButton = nil, nil
+C_MerchantFrame = { IsSellAllJunkEnabled = function() return false end }
+local function fakeOneForAll()
+  OneForAll = { QoL = {} }
+  function OneForAll.QoL.FindCandidates()
+    local list, never = {}, OneForAllDB.qol.bagsNever or {}
+    for bag = 0, 1 do for slot = 1, 8 do
+      local it = bags[bag][slot]
+      if it and not never[it.id or it.guid] then list[#list + 1] = { bag = bag, slot = slot, link = it.link, id = it.id or it.guid, value = it.price * it.count } end
+    end end
+    table.sort(list, function(x, y) if x.value ~= y.value then return x.value < y.value end return x.bag * 10 + x.slot < y.bag * 10 + y.slot end)
+    return list
+  end
+end
+local function offered(bag, slot) for _, c in ipairs(OneForAll.QoL.FindCandidates()) do if c.bag == bag and c.slot == slot then return true end end return false end
+local function report() local from = #out + 1; SlashCmdList.JUNKMARK("check"); return table.concat(out, "\n", from) end
+-- No "never suggest" list yet: OneForAll makes it the first time the helper opens.
+OneForAllDB = { qol = { bagsFull = true } }
+OneForAllCharDB = { junkList = {} }
+fakeOneForAll()
+bags[0], bags[1] = {}, {}; JunkMarkDB = nil; knowsDE = false; money = 0
+relog()
+-- bags: (0,1) and (0,2) are two gray teeth, the same item; (0,3) vase; (0,4) gem
+put(0, 1, "tooth-1", 7, { quality = 0, id = "tooth" }); put(0, 2, "tooth-2", 7, { quality = 0, id = "tooth" }); put(0, 3, "vase", 50); put(0, 4, "gem", 300)
+fire("BAG_UPDATE_DELAYED"); ContainerFrameCombinedBags:UpdateItems()
+
+check("OneForAll: with no favorites its helper is handed every item, cheapest first",
+  #OneForAll.QoL.FindCandidates() == 4 and OneForAll.QoL.FindCandidates()[1].slot == 1 and OneForAll.QoL.FindCandidates()[4].slot == 4)
+press(0, 1, 2)
+check("a favorite is left out of what the helper may offer, and the other copy of the same item is not", kind("tooth-1") == "favorite" and not offered(0, 1) and offered(0, 2) and offered(0, 3))
+check("...so the cheapest item it is handed is the next one, in the order OneForAll gave", OneForAll.QoL.FindCandidates()[1].slot == 2 and #OneForAll.QoL.FindCandidates() == 3)
+check("this needs no \"never suggest\" list, and JunkMark makes none", OneForAllDB.qol.bagsNever == nil)
+check("/jm check says the helper never offers a favorite, with no word of a list", report():find("OneForAll's Bags full helper: guarded. It never offers to destroy a favorite", 1, true)
+  and not report():find("not guarded", 1, true))
+local theirList = { vase = true }; OneForAllDB.qol.bagsNever = theirList; fire("BAG_UPDATE_DELAYED")
+check("the player's own never list still counts, and is left without a guard of JunkMark's", not offered(0, 3) and offered(0, 4) and getmetatable(theirList) == nil)
+press(0, 1)
+check("unmarking lifts it", kind("tooth-1") == nil and offered(0, 1))
+press(0, 4, 2); local carried = not offered(0, 4); local held = bags[0][4]; bags[0][4] = nil; bags[0][4] = { guid = "other-gem", link = "[other-gem]", price = 300, count = 1, quality = 1, class = 0, id = "gem" }; fire("BAG_UPDATE_DELAYED")
+check("another item of the same kind in a favorite's old slot is offered: the guard follows the item, not the slot", carried and offered(0, 4))
+bags[0][4] = held; fire("BAG_UPDATE_DELAYED")
+check("...and the favorite, back in its slot, is left out again", kind("gem") == "favorite" and not offered(0, 4))
+
+-- A version whose function answers with something else is passed through untouched.
+fakeOneForAll(); OneForAll.QoL.FindCandidates = function() return nil end; relog()
+check("an answer that is not a list is handed on as it is", OneForAll.QoL.FindCandidates() == nil)
+-- A version with the table but not the function falls back to the list.
+fakeOneForAll(); OneForAll.QoL.FindCandidates = nil; OneForAllDB.qol.bagsNever = {}; relog()
+check("with no such function to wrap, the helper is guarded through its list as before",
+  OneForAllDB.qol.bagsNever.gem == true and rawget(OneForAllDB.qol.bagsNever, "gem") == nil
+  and report():find("OneForAll's Bags full helper: guarded through its \"never suggest\" list", 1, true))
+OneForAll, OneForAllDB, OneForAllCharDB = nil, nil, nil
 fire("BAG_UPDATE_DELAYED")
 if #caught > 0 then io.write("listener error: ", caught[1], "\n") end
 check("no listener raised an error", #caught == 0)

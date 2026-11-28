@@ -124,22 +124,22 @@ Other junk addons decide what is junk by item type, so they cannot tell a favori
 | RestedXP inventory manager (auto-sell, delete when bags are full) | 4.11.36 | Guarded: it never treats a favorite as junk |
 | EllesmereUI junk marker (Sell Junk, and Auto Sell Junk while the Junk Icon is on) | 9.8.9 | Guarded: no copy of an item is junk to it while one copy in your bags is a favorite |
 | EnhanceQoL Vendor and Bags (selling by quality, by list and by category; the destroy queue; the loot-window delete button) | 13.23.0 | Guarded: no copy of an item is sold or deleted by it while one copy in your bags is a favorite |
-| OneForAll Bags full helper (offers to destroy the cheapest item when loot does not fit) | 6.2.17 | Guarded: it does not offer any copy of an item while one copy in your bags is a favorite |
-| OneForAll junk list (sold by its Sell junk) | 6.2.17 | Cannot be stopped; read for each new favorite, and warns if the item is on it |
+| OneForAll Bags full helper (offers to destroy the cheapest item when loot does not fit) | 6.2.17 and 6.3.0 | Guarded: it never offers to destroy a favorite |
+| OneForAll junk list (sold by its Sell junk) | 6.2.17 and 6.3.0 | Cannot be stopped; read for each new favorite, and warns if the item is on it |
 | Dejunk | 3.5.1 | Cannot be stopped; asked about each new favorite, and warns if it counts it as junk |
 | Vendor | 6.14.0 | Cannot be stopped; asked about each new favorite, and warns if it would sell it |
 | Peddler | Cartas's copy, 2026-11-09 | Cannot be stopped; warns about gray favorites |
 | EllesmereUI Auto Sell Junk with the Bags Junk Icon off | 9.8.9 | Cannot be stopped; warns about gray favorites |
 | Leatrix Plus "Sell junk automatically" | 1.60.32 | Cannot be stopped; warns about gray favorites |
 | EnhanceQoL "Automatically sell all junk items" | 13.23.0 | Cannot be stopped; warns about gray favorites |
-| OneForAll "Sell junk" | 6.2.17 | Cannot be stopped; warns about gray favorites |
+| OneForAll "Sell junk" | 6.2.17 and 6.3.0 | Cannot be stopped; warns about gray favorites |
 
 - A guard changes only what the other addon is told about favorites. Nothing is written to its settings, and JunkMark's junk marks are not passed to it.
 - EnhanceQoL keeps its selling private, but every part of it skips an item on its own exclusion list. JunkMark makes that list answer for a favorite's item without adding anything to it, so the list in EnhanceQoL's settings shows only what you put there. If `/jm check` says EnhanceQoL is not guarded, the list was not there to hold the guard.
-- OneForAll keeps everything private. Its Bags full helper skips an item on its "never suggest" list, which JunkMark guards the way it guards EnhanceQoL's list. Two things it does not cover:
-  - OneForAll makes that list the first time the helper opens or its settings show it. Until then there is nothing to hold the guard, so on an account that has never used the helper its first opening can offer a favorite. `/jm check` says "not guarded yet" while that is so.
+- OneForAll's Bags full helper asks one function of its own for the items it may offer, and JunkMark takes your favorites out of the answer. It goes by the individual item, so a second, unmarked copy of a favorite can still be offered.
   - The helper's Destroy button acts on the item it is already showing. Making that item a favorite while the helper is open does not take it off the helper.
-- OneForAll's Sell junk has no list of exceptions, so JunkMark cannot stop it. With it on, it sells every gray item and everything on its own junk list each time a vendor opens. JunkMark warns when you make a favorite of a gray item or of an item on that list. Holding Shift as you open a vendor makes OneForAll skip that visit.
+  - A copy of OneForAll installed under another folder name cannot be reached that way. JunkMark then guards the helper through OneForAll's "never suggest" list, as it does EnhanceQoL's list: no copy of a favorited item is offered. OneForAll only makes that list the first time the helper opens or its settings show it, and `/jm check` says "not guarded yet" until then.
+- OneForAll's Sell junk is a single private step that asks nothing about any one item, so JunkMark cannot stop it. With it on, it sells every gray item and everything on its own junk list each time a vendor opens. JunkMark warns when you make a favorite of a gray item or of an item on that list. Holding Shift as you open a vendor makes OneForAll skip that visit.
 - Dejunk and Vendor keep their selling private, so JunkMark cannot stop them. It can ask them, so it tells you when a favorite needs adding to their own keep lists, and `/jm check` counts such favorites.
 - The gray sellers only take gray items, so only a gray favorite is at risk. JunkMark warns once per session, per seller, when you make a gray item a favorite while one is active.
 - EllesmereUI's Junk Items window can still list a gray favorite. It deletes only on your Ctrl-click.
