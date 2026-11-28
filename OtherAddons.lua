@@ -9,9 +9,12 @@
 --     favorite, and otherwise answers as before. Nothing is written to that addon's
 --     saved settings, and JunkMark's junk marks are not passed to it: JunkMark sells
 --     its own junk. EnhanceQoL has no such function, and is guarded through the
---     exclusion list it reads instead, still without writing to it.
+--     exclusion list it reads instead, still without writing to it. OneForAll's Bags
+--     full helper is guarded the same way, through its "never suggest" list.
 --   * Asked. The addon cannot be stopped, but it will say whether it counts an item
 --     as junk. JunkMark asks about each new favorite and warns if the answer is yes.
+--     OneForAll cannot be asked, but its junk list can be read, which comes to the
+--     same thing.
 --   * Warned about. The addon sells every gray item through code that cannot be
 --     reached or asked. JunkMark says so when a gray item is made a favorite.
 --
@@ -200,11 +203,92 @@ local function GuardEnhanceQoL()
 	return "guarded";
 end
 
+-- OneForAll, read at 6.2.17 (QoL.lua; 6.3.0 was out but its code was not to be had).
+-- Everything in it is private to the addon, so nothing can be wrapped or asked. Only
+-- its saved settings can be seen: OneForAllDB.qol for the account, OneForAllCharDB for
+-- the character. They are looked for by those names, not by the addon's folder, since
+-- its translated copies and forks keep the names and not always the folder.
+--
+-- Its Bags full helper offers to destroy the cheapest item in the bags when loot does
+-- not fit. FindCandidates, which picks what to offer, leaves out an item whose ID is
+-- set in the player's "never suggest" list, OneForAllDB.qol.bagsNever. That list is
+-- guarded the way EnhanceQoL's is: a metatable answers for an item ID that is not in
+-- the list but has a favorite copy in the bags, and nothing is put in the list. It
+-- works by item ID: no copy is offered while one copy is a favorite.
+--
+-- Two limits. OneForAll makes the list the first time the helper opens or its settings
+-- show it, and JunkMark does not make it for it, so on an account where neither has
+-- happened the helper's first opening is not guarded. And the helper's Destroy button
+-- acts on the item it is already showing without reading the list again, so an item
+-- made a favorite while the helper shows it stays on the helper.
+--
+-- OneForAll swaps the list for another table when the player clears it or changes
+-- profile, so the guard is put back at the same moments as EnhanceQoL's.
+--
+-- Its Sell junk is another matter, and is further down with the sellers that can only
+-- be warned about: one local function, run as a vendor opens, that sells every gray
+-- item and every item on the player's junk list and looks at no list of exceptions.
+
+-- OneForAll's Quality of Life settings, or nil when it is not there.
+local function GetOneForAllSettings()
+	if type(OneForAllDB) ~= "table" or type(OneForAllDB.qol) ~= "table" then
+		return nil;
+	end
+	return OneForAllDB.qol;
+end
+
+-- OneForAll reads its switches as true or not, whatever they hold.
+local function OneForAllSellsJunk()
+	local settings = GetOneForAllSettings();
+	return settings ~= nil and settings.sellJunk and true or false;
+end
+
+local oneForAllGuard = { __index = function(_, itemID)
+	if ns.IsItemIDFavorite(itemID) then
+		return true;
+	end
+	return nil;
+end };
+
+-- "guarded" when the guard is on OneForAll's current list, "waiting" when OneForAll
+-- has not made the list yet, "open" when something else holds it, nil when there is no
+-- OneForAll.
+local function GuardOneForAll()
+	local settings = GetOneForAllSettings();
+	if not settings then
+		return nil;
+	end
+	local list = settings.bagsNever;
+	if type(list) ~= "table" then
+		return "waiting";
+	end
+	local current = getmetatable(list);
+	if current == nil then
+		setmetatable(list, oneForAllGuard);
+	elseif current ~= oneForAllGuard then
+		return "open";
+	end
+	return "guarded";
+end
+
 --------------------------------------------------------------------------------
 -- Asked: addons that cannot be stopped but will say what they count as junk
 --------------------------------------------------------------------------------
 
 local RULE_SELLERS = {
+	{
+		-- Read at 6.2.17. It cannot be asked, but the list its Sell junk sells from
+		-- can be read: item IDs in OneForAllCharDB.junkList, put there with its junk
+		-- list key. The list is only sold from, and only shown, while Sell junk is on.
+		name = "OneForAll's junk list",
+		advice = "Take the item off that list: click it in your bags with OneForAll's junk list key, which is Alt + right-click unless you changed it.",
+		IsPresent = OneForAllSellsJunk,
+		CountsAsJunk = function(bag, slot)
+			local list = type(OneForAllCharDB) == "table" and OneForAllCharDB.junkList;
+			local info = C_Container.GetContainerItemInfo(bag, slot);
+			return type(list) == "table" and info ~= nil and info.itemID ~= nil and list[info.itemID] and true or false;
+		end,
+	},
 	{
 		-- Read at 3.5.1. Its seller is private; DejunkApi is its public table.
 		name = "Dejunk",
@@ -284,6 +368,13 @@ local GRAY_SELLERS = {
 		IsActive = function()
 			return IsAddOnLoaded("Peddler") and AutoSellGreyItems ~= false;
 		end,
+	},
+	{
+		-- Read at 6.2.17. With its "Sell junk" switch on it sells every gray item as a
+		-- vendor opens (QoL.lua, sellJunk, on MERCHANT_SHOW), unless Shift is held.
+		name = "OneForAll's Sell junk",
+		advice = "Turn off Sell junk in OneForAll's Quality of Life options, or hold Shift as you open a vendor, which makes it skip that visit.",
+		IsActive = OneForAllSellsJunk,
 	},
 };
 
@@ -369,6 +460,7 @@ ns.On("login", function()
 	GuardBetterBags();
 	GuardSellJunk();
 	GuardEnhanceQoL();
+	GuardOneForAll();
 	OfferJunkToBaganator();
 end);
 
@@ -376,6 +468,9 @@ ns.On("favorited", OnFavorited);
 ns.On("changed", GuardEnhanceQoL);
 ns.On("vendor", GuardEnhanceQoL);
 ns.On("bags", GuardEnhanceQoL);
+ns.On("changed", GuardOneForAll);
+ns.On("vendor", GuardOneForAll);
+ns.On("bags", GuardOneForAll);
 
 ns.checks[#ns.checks + 1] = function(lines)
 	if baganator then
@@ -383,6 +478,12 @@ ns.checks[#ns.checks + 1] = function(lines)
 			lines[#lines + 1] = "Baganator: its junk coin, search and junk category follow another junk source, not JunkMark. That is the Junk detection setting on the General tab of Baganator's settings. An addon that loads before JunkMark can take it at login (EnhanceQoL does, the first time); pick JunkMark there once and Baganator keeps it.";
 		else
 			lines[#lines + 1] = "Baganator: its junk category, search, sort and junk coin follow JunkMark, whichever way /jm mode is set. Baganator's own junk coin is hidden while that is so, since JunkMark's mark already says it.";
+		end
+		-- Read in OneForAll 6.2.17 (QoL.lua): as it loads it wraps Baganator's
+		-- RegisterJunkPlugin, so the answer of every junk source registered after that,
+		-- JunkMark's at login among them, is "junk" for an item on OneForAll's list.
+		if OneForAllSellsJunk() then
+			lines[#lines + 1] = "Baganator: while its Sell junk is on, OneForAll adds its junk list to what every junk source tells Baganator, JunkMark's included. An item on that list is in Baganator's junk category whatever JunkMark says, and has no coin there while Baganator follows JunkMark.";
 		end
 	end
 
@@ -398,6 +499,19 @@ ns.checks[#ns.checks + 1] = function(lines)
 	elseif enhanceQoL == "open" then
 		found = found + 1;
 		lines[#lines + 1] = "|cffff4040EnhanceQoL|r is not guarded: its exclusion list was not there to hold the guard, or was already held by something else. Its selling and deleting would not spare a favorite.";
+	end
+	-- Asked afresh as well: OneForAll swaps its list on a clear or a profile change.
+	local oneForAll = GuardOneForAll();
+	if oneForAll == "guarded" then
+		found = found + 1;
+		lines[#lines + 1] = "OneForAll's Bags full helper: guarded. It does not offer to destroy an item while a copy of it is a favorite.";
+	elseif oneForAll == "open" then
+		found = found + 1;
+		lines[#lines + 1] = "|cffff4040OneForAll's Bags full helper|r is not guarded: its \"never suggest\" list was already held by something else. It may offer to destroy a favorite.";
+	elseif oneForAll == "waiting" and GetOneForAllSettings().bagsFull then
+		-- With the helper switched off there is nothing to guard against yet.
+		found = found + 1;
+		lines[#lines + 1] = "|cffff4040OneForAll's Bags full helper|r is not guarded yet: OneForAll has not made its \"never suggest\" list, which holds the guard, and JunkMark writes nothing to OneForAll's settings. The first time the helper opens it may offer a favorite. From the next change to your bags after that, it is guarded.";
 	end
 	for _, seller in ipairs(RULE_SELLERS) do
 		if seller.IsPresent() then
