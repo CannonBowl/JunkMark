@@ -1308,6 +1308,46 @@ fakeOneForAll(); OneForAll.QoL.FindCandidates = nil; OneForAllDB.qol.bagsNever =
 check("with no such function to wrap, the helper is guarded through its list as before",
   OneForAllDB.qol.bagsNever.gem == true and rawget(OneForAllDB.qol.bagsNever, "gem") == nil
   and report():find("OneForAll's Bags full helper: guarded through its \"never suggest\" list", 1, true))
+-- The other way OneForAll deletes: "Leftover quest items" in its settings (read in 6.17.0,
+-- QoL.lua and UI/QoL.lua). QoL.LeftoverQuestItems() answers with a table by item ID,
+-- { id, link, count, slots = { { bag, slot }, ... } }; the settings list shows it, and
+-- QoL.DeleteLeftover(id) asks it again and deletes every slot it names.
+fakeOneForAll()
+local deleted
+function OneForAll.QoL.LeftoverQuestItems()
+  local found = {}
+  for bag = 0, 1 do for slot = 1, 8 do
+    local it = bags[bag][slot]
+    if it and (it.id == "tail" or it.id == "horn") then
+      local e = found[it.id] or { id = it.id, link = it.link, count = 0, slots = {} }
+      e.count = e.count + it.count; e.slots[#e.slots + 1] = { bag, slot }; found[it.id] = e
+    end
+  end end
+  return found
+end
+function OneForAll.QoL.DeleteLeftover(id)
+  local e = OneForAll.QoL.LeftoverQuestItems()[id]
+  for _, place in ipairs(e and e.slots or {}) do deleted[#deleted + 1] = bags[place[1]][place[2]].guid end
+end
+bags[0], bags[1] = {}, {}; JunkMarkDB = nil; relog()
+put(0, 1, "tail-1", 0, { id = "tail", count = 5, noValue = true }); put(0, 2, "tail-2", 0, { id = "tail", count = 3, noValue = true }); put(1, 4, "horn-1", 0, { id = "horn", noValue = true })
+fire("BAG_UPDATE_DELAYED"); ContainerFrameCombinedBags:UpdateItems()
+local function leftover(id) return OneForAll.QoL.LeftoverQuestItems()[id] end
+local function delete(...) deleted = {}; for _, id in ipairs({ ... }) do OneForAll.QoL.DeleteLeftover(id) end return table.concat(deleted, " ") end
+check("OneForAll: with no favorites its leftover quest items are as it found them", leftover("tail").count == 8 and #leftover("tail").slots == 2 and leftover("horn").count == 1 and delete("tail", "horn") == "tail-1 tail-2 horn-1")
+press(0, 1)
+check("a favorite stack is left out of the leftover quest items, and the count says so", kind("tail-1") == "favorite" and leftover("tail").count == 3 and #leftover("tail").slots == 1 and leftover("tail").slots[1][2] == 2)
+check("...so deleting that item deletes only the other stack", delete("tail") == "tail-2")
+press(1, 4)
+check("an item whose every stack is a favorite is not on the list at all", kind("horn-1") == "favorite" and leftover("horn") == nil and delete("horn") == "")
+check("/jm check says the leftover quest items are guarded", report():find("OneForAll's leftover quest items: guarded.", 1, true) ~= nil)
+press(0, 1); press(1, 4)
+check("unmarking puts them back", leftover("tail").count == 8 and leftover("horn").count == 1)
+OneForAll.QoL.LeftoverQuestItems = function() return nil end; relog()
+check("an answer that is not a table is handed on as it is", OneForAll.QoL.LeftoverQuestItems() == nil)
+fakeOneForAll(); relog()
+check("a version without that list is not said to be guarded there", not report():find("leftover quest items", 1, true) and report():find("OneForAll's Bags full helper: guarded.", 1, true) ~= nil)
+
 OneForAll, OneForAllDB, OneForAllCharDB = nil, nil, nil
 fire("BAG_UPDATE_DELAYED")
 if #caught > 0 then io.write("listener error: ", caught[1], "\n") end

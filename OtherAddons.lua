@@ -10,8 +10,8 @@
 --     saved settings, and JunkMark's junk marks are not passed to it: JunkMark sells
 --     its own junk. EnhanceQoL has no such function, and is guarded through the
 --     exclusion list it reads instead, still without writing to it. OneForAll's Bags
---     full helper asks one function for the items it may destroy, and JunkMark takes
---     the favorites out of that function's answer.
+--     full helper and its list of leftover quest items each ask one function for the
+--     items they may destroy, and JunkMark takes the favorites out of those answers.
 --   * Asked. The addon cannot be stopped, but it will say whether it counts an item
 --     as junk. JunkMark asks about each new favorite and warns if the answer is yes.
 --     For OneForAll's Sell junk the answer is read from its saved junk list, which
@@ -27,7 +27,7 @@
 --
 -- /jm check reports what was found. Each addon was read at the version named with
 -- it; everything touched is checked for first, so a version that has moved things is
--- skipped rather than raising errors. None of it has been run in the game.
+-- skipped rather than raising errors. The guards have not each been checked in the game.
 
 local _, ns = ...;
 
@@ -204,7 +204,7 @@ local function GuardEnhanceQoL()
 	return "guarded";
 end
 
--- OneForAll, read at 6.2.17 and 6.3.0 (Data.lua, QoL.lua). It publishes its whole
+-- OneForAll, read at 6.2.17, 6.3.0 and 6.17.0 (Data.lua, QoL.lua). It publishes its whole
 -- table as a global named after its folder (Data.lua: _G[ADDON] = FLT), so as installed
 -- it is OneForAll, with its Quality of Life functions in OneForAll.QoL. Its saved
 -- settings are OneForAllDB.qol for the account and OneForAllCharDB for the character,
@@ -215,7 +215,13 @@ end
 -- that table each time the helper is shown or refreshed, as a list of
 -- { bag, slot, link, id, ... }, cheapest first. JunkMark wraps that function and takes
 -- the favorites out of its answer, by slot, so another copy of the same item can still
--- be offered. Nothing else in OneForAll deletes an item.
+-- be offered.
+--
+-- The one other thing in it that deletes is "Leftover quest items" in its settings
+-- (since 6.5.0): a list of quest items whose quests are done, deleted when the player
+-- clicks one or clears the list. The list and the deleting both ask
+-- QoL.LeftoverQuestItems(), through that table, for { [item ID] = { count, slots =
+-- { { bag, slot }, ... } } }, so JunkMark takes the favorites out of that answer too.
 --
 -- One limit: the helper's Destroy button acts on the item it is already showing and
 -- does not ask again, so an item made a favorite while the helper shows it stays on
@@ -256,6 +262,36 @@ local function GuardOneForAllHelper()
 	end);
 	if oneForAllWrapped then
 		guarded[#guarded + 1] = "OneForAll's Bags full helper: guarded. It never offers to destroy a favorite.";
+	end
+end
+
+local function GuardOneForAllLeftovers()
+	local qol = type(OneForAll) == "table" and OneForAll.QoL;
+	if Wrap(qol, "LeftoverQuestItems", function(original, ...)
+		local items = original(...);
+		if type(items) ~= "table" then
+			return items;
+		end
+		for itemID, entry in pairs(items) do
+			local slots = type(entry) == "table" and entry.slots;
+			if type(slots) == "table" then
+				for index = #slots, 1, -1 do
+					local bag, slot = slots[index][1], slots[index][2];
+					if IsFavoriteSlot(bag, slot) then
+						table.remove(slots, index);
+						-- The count is what its list shows, so it has to match what is left.
+						local info = C_Container.GetContainerItemInfo(bag, slot);
+						entry.count = (entry.count or 0) - (info and info.stackCount or 1);
+					end
+				end
+				if #slots == 0 then
+					items[itemID] = nil;
+				end
+			end
+		end
+		return items;
+	end) then
+		guarded[#guarded + 1] = "OneForAll's leftover quest items: guarded. A favorite is not on that list, so it is not deleted with the rest.";
 	end
 end
 
@@ -308,7 +344,7 @@ end
 
 local RULE_SELLERS = {
 	{
-		-- Read at 6.2.17 and 6.3.0. The list its Sell junk sells from is read from
+		-- Read at 6.2.17 to 6.17.0. The list its Sell junk sells from is read from
 		-- the saved data: item IDs in OneForAllCharDB.junkList, put there with its junk
 		-- list key. (Its QoL.IsJunk says the same, but only where its table can be
 		-- found.) The list is only sold from, and only shown, while Sell junk is on.
@@ -402,7 +438,7 @@ local GRAY_SELLERS = {
 		end,
 	},
 	{
-		-- Read at 6.2.17 and 6.3.0. With its "Sell junk" switch on it sells every gray item as a
+		-- Read at 6.2.17 to 6.17.0. With its "Sell junk" switch on it sells every gray item as a
 		-- vendor opens (QoL.lua, sellJunk, on MERCHANT_SHOW), unless Shift is held.
 		name = "OneForAll's Sell junk",
 		advice = "Turn off Sell junk in OneForAll's Quality of Life options, or hold Shift as you open a vendor, which makes it skip that visit.",
@@ -493,6 +529,7 @@ ns.On("login", function()
 	GuardSellJunk();
 	GuardEnhanceQoL();
 	GuardOneForAllHelper();
+	GuardOneForAllLeftovers();
 	GuardOneForAllList();
 	OfferJunkToBaganator();
 end);
@@ -512,7 +549,7 @@ ns.checks[#ns.checks + 1] = function(lines)
 		else
 			lines[#lines + 1] = "Baganator: its junk category, search, sort and junk coin follow JunkMark, whichever way /jm mode is set. Baganator's own junk coin is hidden while that is so, since JunkMark's mark already says it.";
 		end
-		-- Read in OneForAll 6.2.17 and 6.3.0 (QoL.lua): as it loads it wraps Baganator's
+		-- Read in OneForAll 6.2.17, 6.3.0 and 6.17.0 (QoL.lua): as it loads it wraps Baganator's
 		-- RegisterJunkPlugin, so the answer of every junk source registered after that,
 		-- JunkMark's at login among them, is "junk" for an item on OneForAll's list.
 		if OneForAllSellsJunk() then
