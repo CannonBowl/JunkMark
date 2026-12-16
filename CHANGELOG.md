@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-### Favorites
+OneForAll's deleting now leaves your favorites alone.
 
-- OneForAll's Bags full helper no longer offers to destroy a favorite. Nothing is written to OneForAll's settings.
+- OneForAll's Bags full helper no longer offers to destroy a favorite.
+- Favorites are left out of OneForAll's list of leftover quest items, so deleting from that list never deletes one.
 - JunkMark warns in chat when you make a favorite of an item OneForAll's Sell junk would sell: a gray item, or one on OneForAll's own junk list. It cannot stop that sale.
-- `/jm check` reports all of this, and says when OneForAll is adding its junk list to what JunkMark tells Baganator.
+- `/jm check` reports all of this, and says when OneForAll is adding its junk list to what JunkMark tells Baganator. Nothing is written to OneForAll's settings.
 
 ## 1.0.1
 

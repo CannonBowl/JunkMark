@@ -2,7 +2,7 @@
 ## Title: JunkMark
 ## Author: CannonBowl
 ## Notes: Hover a bag item and press Space to mark it as junk or favorite. Junk is sold or disenchanted in bulk; favorites can't be sold.
-## Version: 1.0.1
+## Version: 1.1.0
 ## Category-enUS: Inventory
 ## Category-deDE: Inventar
 ## Category-esES: Inventario
