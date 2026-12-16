@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed marks disappearing from Baganator's window when EllesmereUI is on. EllesmereUI's skin for Baganator hid them as soon as you looted something or opened one of many other windows. The marks themselves were never lost: they show again after updating.
+
 ## 1.0.0
 
 First public release, for World of Warcraft: Forever (Interface 16001).
