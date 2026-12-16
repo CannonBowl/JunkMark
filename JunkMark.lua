@@ -429,12 +429,26 @@ local function AnchorMarkIcons(overlay)
 	end
 end
 
+-- The marks are drawn on a frame of JunkMark's own laid over the item button, not on
+-- the button. A skin may treat every texture a button owns as art to clear away:
+-- EllesmereUI (10.1.6, EUI_BlizzardSkin_WindowEngine.lua, Register and Restrip) does
+-- that to Baganator's buttons, and does it again each time one of the windows it skins
+-- opens, the loot window among them, so marks drawn on the button vanished. It leaves
+-- child frames alone.
+--
+-- The frame is kept at the button's own level (see UpdateButtonOverlay): frames at one
+-- level draw their layers together, so the layers below still fall between the
+-- button's own.
 local function CreateOverlay(button)
 	local overlay = {};
 
+	local art = CreateFrame("Frame", nil, button);
+	art:SetAllPoints(button);
+	overlay.art = art;
+
 	-- The lowest ARTWORK sublevel: above the item icon (BORDER), below the stack
 	-- count (ARTWORK) and quality border (OVERLAY), which stay readable when dimmed.
-	overlay.shade = button:CreateTexture(nil, "ARTWORK", nil, -8);
+	overlay.shade = art:CreateTexture(nil, "ARTWORK", nil, -8);
 	overlay.shade:SetAllPoints(button);
 
 	-- The mark icons are in ARTWORK as well, above the shade. The stack count is text
@@ -442,14 +456,14 @@ local function CreateOverlay(button)
 	-- to the count's corner (bottom right) the number stays readable on top of it.
 
 	-- Junk bound for a vendor: the coin the default UI shows on gray items.
-	overlay.coin = button:CreateTexture(nil, "ARTWORK", nil, 1);
+	overlay.coin = art:CreateTexture(nil, "ARTWORK", nil, 1);
 	overlay.coin:SetAtlas("bags-junkcoin", true);
 
 	-- Junk bound for a profession: that ability's icon.
-	overlay.action = button:CreateTexture(nil, "ARTWORK", nil, 1);
+	overlay.action = art:CreateTexture(nil, "ARTWORK", nil, 1);
 	overlay.action:SetSize(16, 16);
 
-	overlay.star = button:CreateTexture(nil, "ARTWORK", nil, 1);
+	overlay.star = art:CreateTexture(nil, "ARTWORK", nil, 1);
 	overlay.star:SetAtlas("auctionhouse-icon-favorite");
 	overlay.star:SetSize(16, 16);
 
@@ -473,6 +487,10 @@ local function UpdateButtonOverlay(button)
 			return;
 		end
 		overlay = CreateOverlay(button);
+	end
+	-- A new frame starts one level above its parent, and bag addons move their buttons.
+	if overlay.art:GetFrameLevel() ~= button:GetFrameLevel() then
+		overlay.art:SetFrameLevel(button:GetFrameLevel());
 	end
 
 	local disposal = isJunk and GetDisposal(mark, C_Container.GetContainerItemInfo(bag, slot), bag, slot) or nil;

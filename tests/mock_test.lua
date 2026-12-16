@@ -109,7 +109,9 @@ local function widget()
   function w:SetTexture(t) self.tex = t end
   function w:SetAtlas(a) self.atlas = a end
   function w:SetEnabled(v) self.enabled = v end
-  function w:GetFrameLevel() return 1 end
+  function w:GetFrameLevel() return self.level or 1 end
+  function w:SetFrameLevel(level) self.level = level end
+  function w:SetAlpha(a) self.alpha = a end
   function w:IsForbidden() return false end
   function w:CreateTexture() return widget() end
   function w:CreateFontString() return widget() end
@@ -122,13 +124,19 @@ local function widget()
 end
 local eventHandler, onUpdate
 local childrenOf = {}
-CreateFrame = function(_, name, parent, template)
+CreateFrame = function(frameType, name, parent, template)
   local f = widget()
   if template == "SecureActionButtonTemplate" then f.secure = true end
   local set = f.SetScript
   function f:SetScript(n, fn) set(self, n, fn); if n == "OnEvent" then eventHandler = fn elseif n == "OnUpdate" then onUpdate = fn end end
   if name then _G[name] = f end
-  if parent then childrenOf[parent] = f end
+  if parent and frameType == "Button" then childrenOf[parent] = f end
+  -- A plain frame on an item button: what is drawn on it shows on the button, but the
+  -- textures are the frame's own, not the button's.
+  if parent and type(parent.textures) == "table" and frameType == "Frame" then
+    parent.frames[#parent.frames+1] = f
+    function f:CreateTexture() local t = widget(); t.shown = false; parent.textures[#parent.textures+1] = t; return t end
+  end
   return f
 end
 UIParent = widget()
@@ -138,10 +146,12 @@ MerchantFrame = widget()
 UIErrorsFrame = { AddMessage = function(_, text) errors[#errors+1] = text end }
 
 local function button(bag, slot)
-  local b = { textures = {}, hooks = {} }
+  -- textures: everything drawn on the button; own: the ones made on the button itself,
+  -- which is what its GetRegions would list; frames: plain frames laid over it
+  local b = { textures = {}, own = {}, frames = {}, hooks = {} }
   function b:GetBagID() return bag end; function b:GetID() return slot end
-  function b:GetFrameLevel() return 5 end
-  function b:CreateTexture() local t = widget(); t.shown = false; self.textures[#self.textures+1] = t; return t end
+  function b:GetFrameLevel() return self.level or 5 end
+  function b:CreateTexture() local t = widget(); t.shown = false; self.textures[#self.textures+1] = t; self.own[#self.own+1] = t; return t end
   function b:HookScript(n, fn) self.hooks[n] = self.hooks[n] or {}; table.insert(self.hooks[n], fn) end
   function b:IsForbidden() return false end; function b:UpdateJunkItem() end
   function b:run(n, ...) for _, fn in ipairs(self.hooks[n] or {}) do fn(self, ...) end end
@@ -149,7 +159,8 @@ local function button(bag, slot)
   function b:state()
     local t = self.textures
     if #t == 0 then return "none" end
-    local shade, coin, action, star = t[1].shown, t[2].shown, t[3].shown, t[4].shown
+    local function seen(i) return t[i].shown and t[i].alpha ~= 0 end
+    local shade, coin, action, star = seen(1), seen(2), seen(3), seen(4)
     if not shade and not coin and not action and not star then return "none" end
     if shade and coin and not action and not star then return "sell" end
     if shade and action and not coin and not star then return "queue" end
@@ -1004,6 +1015,27 @@ bgr.active = true; G[2].icon:SetTexture("icon")
 check("...and goes again when JunkMark is picked", G[2].JunkIcon.alpha == 0)
 G[4].JunkIcon = nil; G[4].icon:SetTexture("icon")
 check("a Baganator button with no coin of its own is drawn as usual", G[4]:state() == "none" and #caught == 0)
+
+-- EllesmereUI 10.1.6 skins Baganator's item buttons, and keeps a list of every button it
+-- has skinned. Each time one of the windows it skins opens (a loot window is enough) it
+-- sets the alpha of every texture those buttons own to 0, bar the few Baganator named.
+-- Frames laid over a button are not touched, and nothing puts the alpha back.
+local function restrip() for slot = 1, 4 do for _, t in ipairs(G[slot].own) do t:SetAlpha(0) end end end
+restrip()
+check("marks are still seen after a skin fades every texture the item buttons own", G[2]:state() == "sell" and G[3]:state() == "favorite")
+G[2].icon:SetTexture("icon"); G[3].icon:SetTexture("icon")
+check("...and after the buttons repaint", G[2]:state() == "sell" and G[3]:state() == "favorite")
+foci = { G[4] }; JunkMark_ToggleHovered(); restrip(); foci = {}
+check("...and so is one made since, on a button faded before", kind("rock") == "junk" and G[4]:state() == "sell")
+foci = { G[4] }; JunkMark_ToggleHovered(); JunkMark_ToggleHovered(); foci = {}
+check("(that mark is taken off again)", kind("rock") == nil and G[4]:state() == "none")
+check("no part of a mark, the profession icon included, is a texture of the item button itself", #G[2].textures == 4 and #G[2].own == 0 and #btn(0, 2).textures == 4 and #btn(0, 2).own == 0)
+-- Frames at one level draw their layers together, so at the button's own level the shade
+-- stays under the stack count and the quality border. Bag addons do move that level.
+local function artLevel(b) return b.frames[1] and b.frames[1]:GetFrameLevel() end
+check("what JunkMark draws sits at the item button's own frame level", artLevel(G[2]) == 5 and #G[2].frames == 1)
+G[2].level = 109; G[2].icon:SetTexture("icon")
+check("...and follows the button to another level", artLevel(G[2]) == 109 and G[2]:state() == "sell")
 
 grays = 2; merchantOpen = true; fire("MERCHANT_SHOW")
 check("where the game shows its own Sell All Junk button, JunkMark adds none and takes that one over", JunkMarkSellButton == nil and motion == true
